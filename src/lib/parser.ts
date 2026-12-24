@@ -28,8 +28,17 @@ interface OcrItem {
 // ── Currency patterns ───────────────────────────────────────────
 
 const CURRENCY_SYMBOLS = '[£$€¥₹]';
-const AMOUNT_RE = new RegExp(`${CURRENCY_SYMBOLS}?\\s*\\d{1,3}(?:[.,]\\d{2,3})*`);
-const AMOUNT_ONLY_RE = /^\s*\d{1,3}(?:[.,]\d{2,3})*\s*$/;
+// One whole number: grouped (1,234.56), ungrouped with pence (1234.56), a plain
+// integer after a currency symbol (¥1234), or up to three digits. The guards stop
+// a match starting or ending part-way through a longer run such as a card number.
+const AMOUNT_NUMBER =
+  '(?<!\\d)(?<!\\d[.,])' +
+  '(?:\\d{1,3}(?:[.,]\\d{2,3})+' +
+  '|\\d+[.,]\\d{2}' +
+  `|(?<=${CURRENCY_SYMBOLS}\\s*)\\d+` +
+  '|\\d{1,3})' +
+  '(?!\\d)';
+const AMOUNT_ONLY_RE = new RegExp(`^\\s*${AMOUNT_NUMBER}\\s*$`);
 
 // ── Date patterns ───────────────────────────────────────────────
 
@@ -118,7 +127,7 @@ export function parseReceipt(result: OcrResult): ParsedReceipt {
     if (DATE_PATTERNS.some(p => p.test(t))) continue;
     if (TOTAL_INDICATORS.test(t)) continue;
     if (TAX_INDICATORS.test(t)) continue;
-    if (AMOUNT_RE.test(t)) continue;
+    if (/\d/.test(t)) continue;
     merchantLines.push(t);
   }
   if (merchantLines.length > 0) {
@@ -156,7 +165,7 @@ export function parseReceipt(result: OcrResult): ParsedReceipt {
     for (let i = items.length - 1; i >= 0; i--) {
       const t = items[i].text;
       if (AMOUNT_ONLY_RE.test(t)) {
-        const amt = parseFloat(t.replace(',', ''));
+        const amt = toNumber(t.trim());
         if (!isNaN(amt) && amt > 0) {
           total = amt;
           break;
@@ -202,7 +211,7 @@ export function parseReceipt(result: OcrResult): ParsedReceipt {
 
     // Remove amount from description
     let desc = t
-      .replace(new RegExp(`${CURRENCY_SYMBOLS}?\\s*\\d{1,3}(?:[.,]\\d{2,3})*\\s*`), '')
+      .replace(new RegExp(`${CURRENCY_SYMBOLS}?\\s*${AMOUNT_NUMBER}\\s*`), '')
       .trim()
       .replace(/^[-–—•*]\s*/, '')  // strip bullet points
       .replace(/\s+/g, ' ');
@@ -235,7 +244,7 @@ export function parseReceipt(result: OcrResult): ParsedReceipt {
 
 function extractAmount(text: string): number | null {
   // Match ALL currency amounts in the text, prefer ones with currency symbols
-  const allMatches = [...text.matchAll(new RegExp(`(${CURRENCY_SYMBOLS}?)\\s*(\\d{1,3}(?:[.,]\\d{2,3})*)`, 'g'))];
+  const allMatches = [...text.matchAll(new RegExp(`(${CURRENCY_SYMBOLS}?)\\s*(${AMOUNT_NUMBER})`, 'g'))];
   if (allMatches.length === 0) return null;
 
   // Prefer the LAST match (typically the actual price, not a quantity)
@@ -256,29 +265,20 @@ function extractAmount(text: string): number | null {
     }
   }
 
-  // Handle comma as decimal BEFORE stripping commas
-  // e.g., "€3,99" → numStr="3,99" → check if comma is decimal
-  if (numStr.includes(',')) {
-    const withoutCommas = numStr.replace(/,/g, '');
-    // If the string without commas is short (≤4 digits), comma is decimal
-    // Also check: if it has a dot AND commas, commas are thousands
-    if (!numStr.includes('.') && withoutCommas.length <= 4) {
-      numStr = numStr.replace(/,/, '.');
-    } else {
-      // Otherwise commas are thousand separators — remove them
-      numStr = withoutCommas;
-    }
-  }
-
-  // Handle dots as thousand separators (e.g., "1.234.56")
-  const dots = (numStr.match(/\./g) || []).length;
-  if (dots > 1) {
-    const lastDot = numStr.lastIndexOf('.');
-    numStr = numStr.slice(0, lastDot).replace(/\./g, '') + '.' + numStr.slice(lastDot + 1);
-  }
-
-  const val = parseFloat(numStr);
+  const val = toNumber(numStr);
   return isNaN(val) ? null : val;
+}
+
+/** A final separator followed by two digits is the decimal point and any
+ *  earlier ones group thousands. A lone dot is otherwise kept as a decimal
+ *  (fuel prices such as 1.459); every other separator groups thousands. */
+function toNumber(numStr: string): number {
+  const pence = numStr.match(/[.,](\d{2})$/);
+  if (pence) {
+    return parseFloat(`${numStr.slice(0, -3).replace(/[.,]/g, '')}.${pence[1]}`);
+  }
+  if (/^\d+\.\d+$/.test(numStr)) return parseFloat(numStr);
+  return parseFloat(numStr.replace(/[.,]/g, ''));
 }
 
 function normalizeDate(raw: string): string {
