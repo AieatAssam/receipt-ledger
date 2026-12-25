@@ -47,7 +47,8 @@ export default function App() {
   // Load receipts whenever searchQuery changes (and only after DB is ready)
   useEffect(() => {
     if (dbReady) loadReceipts();
-  }, [dbReady, loadReceipts]);
+    // dbStatus: receipts copied late from the old database must show up too
+  }, [dbReady, dbStatus, loadReceipts]);
 
   const handleCapture = useCallback((image: ImageBitmap) => {
     setCapturedImage(image);

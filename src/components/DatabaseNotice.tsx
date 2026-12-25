@@ -15,6 +15,7 @@ export default function DatabaseNotice({ status, onChange }: DatabaseNoticeProps
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lateNote, setLateNote] = useState<string | null>(null);
 
   if (status.kind === 'opening' || status.kind === 'ready') return null;
 
@@ -53,8 +54,15 @@ export default function DatabaseNotice({ status, onChange }: DatabaseNoticeProps
     setDeleting(true);
     setError(null);
     try {
-      await db.deleteOldCopy();
-      onChange({ kind: 'ready' });
+      const late = await db.deleteOldCopy();
+      if (late === 0) {
+        onChange({ kind: 'ready' });
+        return;
+      }
+      setLateNote(`${late} more receipt${late === 1 ? ' was' : 's were'} saved in the old version by another tab, so nothing was deleted. Copied now: close your other Receipt Ledger tabs, check the list, then delete the old copy.`);
+      setConfirming(false);
+      setDeleting(false);
+      onChange({ kind: 'upgraded', receipts: status.receipts + late });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete the old copy.');
       setDeleting(false);
@@ -69,6 +77,7 @@ export default function DatabaseNotice({ status, onChange }: DatabaseNoticeProps
           ? 'Delete the old copy for good? Check first that all your receipts are listed here.'
           : `${status.receipts} receipt${status.receipts === 1 ? ' was' : 's were'} copied to the new version. The old copy is still on this device. Check that your receipts are all here, then delete it to free the space.`}
       </p>
+      {lateNote && <p role="alert" className="text-xs mt-1">{lateNote}</p>}
       {error && <p role="alert" className="text-xs text-destructive mt-1">{error}</p>}
       <div className="flex gap-2 mt-3">
         {confirming ? (

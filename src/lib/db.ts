@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import {
-  META_SCHEMA, NEW_DATA_DIR, copyReceipts, deleteOldDatabase, isUpgradeDone,
-  markUpgradeDone, oldDatabaseExists, openOldDatabase,
+  META_SCHEMA, NEW_DATA_DIR, copyLateReceipts, copyReceipts, deleteOldDatabase,
+  oldDatabaseExists, openOldDatabase, readImport, saveImport,
 } from './db-upgrade';
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -144,10 +144,11 @@ class Database {
     await db.exec(META_SCHEMA + SCHEMA);
 
     let status: DatabaseStatus = { kind: 'ready' };
-    if (await isUpgradeDone(db)) {
-      if (hasOld) status = this.upgraded(await this.importedCount(db));
+    const imported = await readImport(db);
+    if (imported) {
+      if (hasOld) status = this.upgraded(imported.receipts);
     } else if (!hasOld) {
-      await markUpgradeDone(db, 0);
+      await saveImport(db, { receipts: 0, lastReceiptId: 0 });
     } else {
       onStatus?.({ kind: 'upgrading' });
       const old = await openOldDatabase();
@@ -176,18 +177,26 @@ class Database {
     return receipts > 0 ? { kind: 'upgraded', receipts } : { kind: 'ready' };
   }
 
-  private async importedCount(db: PGlite): Promise<number> {
-    const { rows } = await db.query<{ value: string }>(
-      "SELECT value FROM app_meta WHERE key = 'pg18_import'"
-    );
-    return Number(rows[0]?.value ?? 0);
-  }
-
-  async deleteOldCopy(): Promise<void> {
-    if (!(await isUpgradeDone(this.ensureReady()))) {
-      throw new Error('The old database is still in use.');
-    }
-    await deleteOldDatabase();
+  /**
+   * Deletes the old database, unless a tab still running the old app saved more
+   * receipts there. Those are copied first, and their number is returned so the
+   * user can check them before deleting.
+   */
+  async deleteOldCopy(): Promise<number> {
+    const db = this.ensureReady();
+    const run = async () => {
+      if (!(await oldDatabaseExists())) return 0;
+      const old = await openOldDatabase();
+      let late: number;
+      try {
+        late = await copyLateReceipts(old, db);
+      } finally {
+        await old.close();
+      }
+      if (late === 0) await deleteOldDatabase();
+      return late;
+    };
+    return navigator.locks ? await navigator.locks.request('receipt-ledger-open', run) : await run();
   }
 
   private ensureReady(): PGlite {
