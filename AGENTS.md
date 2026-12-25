@@ -44,7 +44,7 @@
 | Icons | Lucide React | 1.96.0 |
 | OCR | PaddleOCR.js (Baidu PP-OCRv6) | 0.4.2 |
 | LLM Parser | wllama (Qwen 2.5 0.5B default) | 4.1.0 |
-| Database | PGlite (WASM Postgres) | 0.5.17 |
+| Database | PGlite (WASM Postgres) | 0.6.4 |
 | Hosting | GitHub Pages (static) | — |
 
 ---
@@ -58,6 +58,7 @@ src/
 ├── index.css                   — Tailwind v4 + CSS variables
 ├── lib/
 │   ├── db.ts                   — PGlite singleton, schema, CRUD
+│   ├── db-upgrade.ts           — Moves receipts from the PostgreSQL 18 database
 │   ├── ocr.ts                  — PaddleOCR.js worker wrapper
 │   ├── parser.ts               — Heuristic OCR → structured receipt
 │   ├── llm-parser.ts           — wllama-powered AI receipt parser
@@ -77,7 +78,7 @@ src/
 
 Three tables: `merchants`, `receipts`, `line_items`. See `src/lib/db.ts` for DDL. Migrations run on `db.init()` via `CREATE TABLE IF NOT EXISTS`.
 
-Keep PGlite on 0.5.x (PostgreSQL 18). 0.6 moves to PostgreSQL 19, which cannot open the databases that people already have in their browsers, so it needs an export and import step first.
+**Changing the PGlite version:** a new PGlite can bring a new PostgreSQL major version, which cannot open the databases people already have in their browsers. Check its changelog first. The move from PostgreSQL 18 (PGlite 0.5, `idb://receipt-ledger`) to 19 (PGlite 0.6, `idb://receipt-ledger-pg19`) is in `src/lib/db-upgrade.ts`: the old engine (`pglite-pg18`) loads only when an old database exists, rows are copied in one transaction, and the old copy stays until the user deletes it. Do the same for the next major version, and keep `pglite-pg18` on 0.5.x.
 
 ---
 

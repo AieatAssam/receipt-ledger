@@ -1,4 +1,8 @@
 import { PGlite } from '@electric-sql/pglite';
+import {
+  META_SCHEMA, NEW_DATA_DIR, copyLateReceipts, copyReceipts, deleteOldDatabase,
+  oldDatabaseExists, openOldDatabase, readImport, saveImport,
+} from './db-upgrade';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -69,6 +73,16 @@ export interface Analytics {
   monthly_spend: { month: string; total: number; count: number }[];
 }
 
+export type DatabaseStatus =
+  | { kind: 'opening' }
+  | { kind: 'upgrading' }
+  | { kind: 'ready' }
+  | { kind: 'upgraded'; receipts: number }       // old copy still on the device
+  | { kind: 'upgrade-failed'; message: string }  // running on the old database
+  | { kind: 'error'; message: string };
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
 // ── Database Singleton ────────────────────────────────────────────────
 
 const SCHEMA = `
@@ -109,17 +123,80 @@ const SCHEMA = `
 class Database {
   private db: PGlite | null = null;
   private ready = false;
+  private initPromise: Promise<DatabaseStatus> | null = null;
 
-  async init(): Promise<void> {
-    if (this.ready) return;
+  /** Opens the database once, moving receipts from the older version if needed. */
+  init(onStatus?: (status: DatabaseStatus) => void): Promise<DatabaseStatus> {
+    this.initPromise ??= (async () => {
+      const open = () => this.open(onStatus);
+      // One tab at a time, so two tabs cannot both run the upgrade
+      return navigator.locks
+        ? await navigator.locks.request('receipt-ledger-open', open)
+        : await open();
+    })();
+    return this.initPromise;
+  }
 
-    this.db = new PGlite('idb://receipt-ledger');
-    await this.db.waitReady;
+  private async open(onStatus?: (status: DatabaseStatus) => void): Promise<DatabaseStatus> {
+    const hasOld = await oldDatabaseExists();
+    const db = new PGlite(NEW_DATA_DIR);
+    await db.waitReady;
+    await db.exec(META_SCHEMA + SCHEMA);
 
-    // Run schema migration
-    await this.db.exec(SCHEMA);
+    let status: DatabaseStatus = { kind: 'ready' };
+    const imported = await readImport(db);
+    if (imported) {
+      if (hasOld) status = this.upgraded(imported.receipts);
+    } else if (!hasOld) {
+      await saveImport(db, { receipts: 0, lastReceiptId: 0 });
+    } else {
+      onStatus?.({ kind: 'upgrading' });
+      const old = await openOldDatabase();
+      try {
+        // The old app may have been closed before it created its tables
+        await old.exec(SCHEMA);
+        status = this.upgraded(await copyReceipts(old, db));
+        await old.close();
+      } catch (err) {
+        // Nothing was committed, so stay on the old database and retry next time
+        console.error('Database upgrade failed', err);
+        await db.close().catch(() => undefined);
+        this.db = old;
+        this.ready = true;
+        return { kind: 'upgrade-failed', message: errorText(err) };
+      }
+    }
 
+    this.db = db;
     this.ready = true;
+    return status;
+  }
+
+  private upgraded(receipts: number): DatabaseStatus {
+    // Nothing to check or delete when the old database held no receipts
+    return receipts > 0 ? { kind: 'upgraded', receipts } : { kind: 'ready' };
+  }
+
+  /**
+   * Deletes the old database, unless a tab still running the old app saved more
+   * receipts there. Those are copied first, and their number is returned so the
+   * user can check them before deleting.
+   */
+  async deleteOldCopy(): Promise<number> {
+    const db = this.ensureReady();
+    const run = async () => {
+      if (!(await oldDatabaseExists())) return 0;
+      const old = await openOldDatabase();
+      let late: number;
+      try {
+        late = await copyLateReceipts(old, db);
+      } finally {
+        await old.close();
+      }
+      if (late === 0) await deleteOldDatabase();
+      return late;
+    };
+    return navigator.locks ? await navigator.locks.request('receipt-ledger-open', run) : await run();
   }
 
   private ensureReady(): PGlite {
@@ -149,6 +226,7 @@ class Database {
   // ── Receipts ───────────────────────────────────────────────────
 
   async insertReceipt(data: NewReceipt): Promise<ReceiptWithItems> {
+    await this.init(); // an upgrade may still be running
     const db = this.ensureReady();
 
     // Upsert merchant if name provided

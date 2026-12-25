@@ -9,9 +9,10 @@ import ImagePreview from './components/ImagePreview';
 import ReceiptForm from './components/ReceiptForm';
 import AnalyticsDashboard from './components/AnalyticsDashboard';
 import SettingsPanel from './components/SettingsPanel';
+import DatabaseNotice from './components/DatabaseNotice';
 import { db } from './lib/db';
 import type { ParsedReceipt } from './lib/parser';
-import type { ReceiptWithItems } from './lib/db';
+import type { DatabaseStatus, ReceiptWithItems } from './lib/db';
 
 type Tab = 'history' | 'capture' | 'analytics' | 'settings';
 type CaptureStep = 'capture' | 'preview' | 'form';
@@ -25,11 +26,15 @@ export default function App() {
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptWithItems | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [dbReady, setDbReady] = useState(false);
+  const [dbStatus, setDbStatus] = useState<DatabaseStatus>({ kind: 'opening' });
+  const dbReady = dbStatus.kind === 'ready' || dbStatus.kind === 'upgraded' || dbStatus.kind === 'upgrade-failed';
 
-  // Init DB — sets dbReady flag once PGlite is up
+  // Open the database, upgrading it first if this browser has an older one
   useEffect(() => {
-    db.init().then(() => setDbReady(true));
+    db.init(setDbStatus).then(setDbStatus, (err: unknown) => {
+      console.error('Database did not open', err);
+      setDbStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
+    });
   }, []);
 
   const loadReceipts = useCallback(async () => {
@@ -42,7 +47,8 @@ export default function App() {
   // Load receipts whenever searchQuery changes (and only after DB is ready)
   useEffect(() => {
     if (dbReady) loadReceipts();
-  }, [dbReady, loadReceipts]);
+    // dbStatus: receipts copied late from the old database must show up too
+  }, [dbReady, dbStatus, loadReceipts]);
 
   const handleCapture = useCallback((image: ImageBitmap) => {
     setCapturedImage(image);
@@ -171,6 +177,7 @@ export default function App() {
 
       {/* Main content */}
       <main className="flex-1 overflow-y-auto pb-20">
+        <DatabaseNotice status={dbStatus} onChange={setDbStatus} />
         {activeTab === 'history' && (
           <div className="p-4">
             {selectedReceipt ? (
@@ -270,6 +277,10 @@ export default function App() {
                   </div>
                 )}
               </div>
+            ) : !dbReady ? (
+              dbStatus.kind === 'opening' && (
+                <p className="py-24 text-center text-sm text-muted-foreground">Opening your receipts…</p>
+              )
             ) : receipts.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-64 text-muted-foreground">
                 <ReceiptText className="w-12 h-12 mb-4 opacity-30" />
