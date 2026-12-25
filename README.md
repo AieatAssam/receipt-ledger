@@ -108,7 +108,7 @@ Settings persist in `localStorage` (`src/lib/settings.ts`). Changing the OCR mod
 | Styling | Tailwind CSS | 4.3.5 |
 | Icons | Lucide React | 1.96.0 |
 | OCR | PaddleOCR.js (Baidu PP-OCRv6) | 0.4.2 |
-| Database | PGlite (WASM Postgres) | 0.5.17 |
+| Database | PGlite (WASM Postgres) | 0.6.4 |
 | Hosting | GitHub Pages (static) | — |
 
 ---
