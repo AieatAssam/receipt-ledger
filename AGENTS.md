@@ -36,15 +36,15 @@
 
 | Layer | Technology | Version |
 |-------|-----------|---------|
-| Framework | React | 19.2.7 |
-| Build | Vite | 8.0.16 |
-| Language | TypeScript | 6.0.3 |
-| Styling | Tailwind CSS | 4.3.1 |
+| Framework | React | 19.3.1 |
+| Build | Vite | 8.4.6 |
+| Language | TypeScript | 7.1.2 |
+| Styling | Tailwind CSS | 4.3.5 |
 | UI | Custom (shadcn-style) | — |
-| Icons | Lucide React | 1.20.0 |
+| Icons | Lucide React | 1.96.0 |
 | OCR | PaddleOCR.js (Baidu PP-OCRv6) | 0.4.2 |
-| LLM Parser | wllama (Qwen 2.5 0.5B default) | 3.5.1 |
-| Database | PGlite (WASM Postgres) | 0.5.3 |
+| LLM Parser | wllama (Qwen 2.5 0.5B default) | 4.1.0 |
+| Database | PGlite (WASM Postgres) | 0.5.17 |
 | Hosting | GitHub Pages (static) | — |
 
 ---
@@ -76,6 +76,8 @@ src/
 ## Database Schema
 
 Three tables: `merchants`, `receipts`, `line_items`. See `src/lib/db.ts` for DDL. Migrations run on `db.init()` via `CREATE TABLE IF NOT EXISTS`.
+
+Keep PGlite on 0.5.x (PostgreSQL 18). 0.6 moves to PostgreSQL 19, which cannot open the databases that people already have in their browsers, so it needs an export and import step first.
 
 ---
 
