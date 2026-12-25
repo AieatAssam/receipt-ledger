@@ -196,7 +196,7 @@ export default function App() {
                   <div className="p-3 rounded-lg bg-card border border-border">
                     <p className="text-xs text-muted-foreground uppercase tracking-wider">Total</p>
                     <p className="text-sm font-semibold mt-0.5 tabular-nums">
-                      £{selectedReceipt.total?.toFixed(2) ?? '0.00'}
+                      £{Number(selectedReceipt.total ?? 0).toFixed(2)}
                     </p>
                   </div>
                   {selectedReceipt.tax !== null && selectedReceipt.tax !== undefined && (
@@ -309,7 +309,7 @@ export default function App() {
                     </div>
                     <div className="text-right">
                       <p className="text-sm font-semibold tabular-nums">
-                        £{receipt.total?.toFixed(2) ?? '0.00'}
+                        £{Number(receipt.total ?? 0).toFixed(2)}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {receipt.items.length} item{receipt.items.length !== 1 ? 's' : ''}
