@@ -102,13 +102,13 @@ Settings persist in `localStorage` (`src/lib/settings.ts`). Changing the OCR mod
 
 | Layer | Technology | Version |
 |-------|-----------|---------|
-| Framework | React | 19.2.7 |
-| Build | Vite | 8.0.16 |
-| Language | TypeScript | 6.0.3 |
-| Styling | Tailwind CSS | 4.3.1 |
-| Icons | Lucide React | 1.20.0 |
+| Framework | React | 19.3.1 |
+| Build | Vite | 8.4.6 |
+| Language | TypeScript | 7.1.2 |
+| Styling | Tailwind CSS | 4.3.5 |
+| Icons | Lucide React | 1.96.0 |
 | OCR | PaddleOCR.js (Baidu PP-OCRv6) | 0.4.2 |
-| Database | PGlite (WASM Postgres) | 0.5.3 |
+| Database | PGlite (WASM Postgres) | 0.5.17 |
 | Hosting | GitHub Pages (static) | — |
 
 ---
